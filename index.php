@@ -18,7 +18,6 @@ $result = mysqli_query($conn, $sql);
         <div class="container nav-content">
             <a href="index.php" class="brand">Corner Chair</a>
             <nav class="nav-links" id="navLinks">
-                <a href="index.php#">Home</a>
                 <?php if (isset($_SESSION['user_id'])): ?>
                     <a href="dashboard.php">Dashboard</a>
                     <a href="logout.php" class="btn btn-dark">Logout</a>
