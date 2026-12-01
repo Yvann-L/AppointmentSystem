@@ -29,7 +29,9 @@ function updateAvailableSlots() {
 
     if (barberId === "" || date === "") return;
 
-    fetch(`get_booked_slots.php?barber_id=${barberId}&date=${date}`)
+    const excludeId = timeSelect.getAttribute("data-exclude-id") || 0;
+
+    fetch(`get_booked_slots.php?barber_id=${barberId}&date=${date}&exclude_id=${excludeId}`)
         .then(response => response.json())
         .then(bookedTimes => {
             for (let option of timeSelect.options) {
@@ -48,4 +50,5 @@ function updateAvailableSlots() {
 if (barberSelect && dateInput) {
     barberSelect.addEventListener("change", updateAvailableSlots);
     dateInput.addEventListener("change", updateAvailableSlots);
+    updateAvailableSlots(); // Run immediately on page load
 }
