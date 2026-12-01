@@ -10,23 +10,44 @@ if (!isset($_SESSION['user_id'])) {
 $message = "";
 $messageType = "";
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $customer_name  = mysqli_real_escape_string($conn, $_SESSION['user_name']);
-    $customer_phone = mysqli_real_escape_string($conn, $_POST['customer_phone']);
-    $service_id     = (int) $_POST['service_id'];
-    $barber_id      = (int) $_POST['barber_id'];
-    $date           = mysqli_real_escape_string($conn, $_POST['appointment_date']);
-    $time           = mysqli_real_escape_string($conn, $_POST['appointment_time']);
-    $notes          = mysqli_real_escape_string($conn, $_POST['notes']);
+// Variables to remember what the user typed/selected
+$selected_service = 0;
+$selected_barber  = 0;
+$selected_date    = "";
+$selected_time    = "";
+$entered_phone    = "";
+$entered_notes    = "";
 
-    // Prevent booking a past hour on today's date
-    if (strtotime("$date $time") <= time()) {
+if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    // Save raw inputs to refill the form if validation fails
+    $selected_service = (int) ($_POST['service_id'] ?? 0);
+    $selected_barber  = (int) ($_POST['barber_id'] ?? 0);
+    $selected_date    = $_POST['appointment_date'] ?? '';
+    $selected_time    = $_POST['appointment_time'] ?? '';
+    $entered_phone    = trim($_POST['customer_phone'] ?? '');
+    $entered_notes    = trim($_POST['notes'] ?? '');
+
+    // Escape values for safe SQL queries
+    $customer_name  = mysqli_real_escape_string($conn, $_SESSION['user_name']);
+    $customer_phone = mysqli_real_escape_string($conn, $entered_phone);
+    $date           = mysqli_real_escape_string($conn, $selected_date);
+    $time           = mysqli_real_escape_string($conn, $selected_time);
+    $notes          = mysqli_real_escape_string($conn, $entered_notes);
+
+    // 1. Check if the selected barber is currently off duty
+    $barberCheck = mysqli_query($conn, "SELECT name, status FROM barbers WHERE id = $selected_barber");
+    $barberData  = mysqli_fetch_assoc($barberCheck);
+
+    if ($barberData && $barberData['status'] == 'off_duty') {
+        $message = "Sorry, " . $barberData['name'] . " is currently off duty. Please select another barber.";
+        $messageType = "error";
+    } elseif (strtotime("$date $time") <= time()) {
         $message = "Please choose a future date and time.";
         $messageType = "error";
     } else {
-        // Double-booking check against the barbers table ID
+        // 2. Check for double-booking
         $checkSql = "SELECT id FROM appointments 
-                     WHERE barber_id = $barber_id 
+                     WHERE barber_id = $selected_barber 
                        AND appointment_date = '$date' 
                        AND appointment_time = '$time' 
                        AND status != 'cancelled'";
@@ -37,7 +58,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $messageType = "error";
         } else {
             $insertSql = "INSERT INTO appointments (customer_name, customer_phone, barber_id, service_id, appointment_date, appointment_time, status, notes)
-                          VALUES ('$customer_name', '$customer_phone', $barber_id, $service_id, '$date', '$time', 'pending', '$notes')";
+                          VALUES ('$customer_name', '$customer_phone', $selected_barber, $selected_service, '$date', '$time', 'pending', '$notes')";
 
             if (mysqli_query($conn, $insertSql)) {
                 header("Location: dashboard.php?booked=1");
@@ -51,7 +72,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 }
 
 $services = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
-$barbers  = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' ORDER BY name ASC");
+$barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name ASC");
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -59,18 +80,19 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' O
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Book Appointment — Corner Chair</title>
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
     <header class="navbar">
         <div class="container nav-content">
             <a href="index.php" class="brand">Corner Chair</a>
-            <nav class="nav-links">
-                <a href="dashboard.php">Home</a>
+            <nav class="nav-links" id="navLinks">
+                <a href="index.php">Home</a>
                 <a href="dashboard.php">My Appointments</a>
                 <a href="logout.php" class="btn btn-dark">Logout</a>
             </nav>
+            <button class="menu-toggle" id="menuToggle">☰</button>
         </div>
     </header>
 
@@ -88,8 +110,8 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' O
                 <select name="service_id" required>
                     <option value="">-- Choose a haircut --</option>
                     <?php while ($srv = mysqli_fetch_assoc($services)): ?>
-                        <option value="<?php echo $srv['id']; ?>">
-                            <?php echo $srv['name']; ?> — ₱<?php echo number_format($srv['price'], 2); ?> (<?php echo $srv['duration_minutes']; ?> min)
+                        <option value="<?php echo $srv['id']; ?>" <?php echo ($selected_service == $srv['id']) ? 'selected' : ''; ?>>
+                            <?php echo $srv['name']; ?> — ₱<?php echo number_format($srv['price'], 2); ?> (<?php echo $srv['duration_minutes']; ?>)
                         </option>
                     <?php endwhile; ?>
                 </select>
@@ -98,8 +120,13 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' O
                 <select name="barber_id" id="barberSelect" required>
                     <option value="">-- Choose a barber --</option>
                     <?php while ($barber = mysqli_fetch_assoc($barbers)): ?>
-                        <option value="<?php echo $barber['id']; ?>">
-                            <?php echo $barber['name']; ?> (<?php echo $barber['specialty']; ?>)
+                        <option value="<?php echo $barber['id']; ?>" <?php echo ($selected_barber == $barber['id']) ? 'selected' : ''; ?>>
+                            <?php echo $barber['name']; ?>
+                            <?php if ($barber['status'] == 'off_duty'): ?>
+                                — (Off Duty)
+                            <?php else: ?>
+                                (<?php echo $barber['specialty']; ?>)
+                            <?php endif; ?>
                         </option>
                     <?php endwhile; ?>
                 </select>
@@ -107,29 +134,36 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' O
                 <div class="two-col">
                     <div>
                         <label>Date</label>
-                        <input type="date" name="appointment_date" id="dateInput" min="<?php echo date('Y-m-d'); ?>" required>
+                        <input type="date" name="appointment_date" id="dateInput"
+                               min="<?php echo date('Y-m-d'); ?>"
+                               value="<?php echo htmlspecialchars($selected_date); ?>" required>
                     </div>
                     <div>
                         <label>Time</label>
                         <select name="appointment_time" id="timeSelect" required>
                             <option value="">-- Select time --</option>
-                            <option value="09:00:00" data-label="9:00 AM">9:00 AM</option>
-                            <option value="10:00:00" data-label="10:00 AM">10:00 AM</option>
-                            <option value="11:00:00" data-label="11:00 AM">11:00 AM</option>
-                            <option value="13:00:00" data-label="1:00 PM">1:00 PM</option>
-                            <option value="14:00:00" data-label="2:00 PM">2:00 PM</option>
-                            <option value="15:00:00" data-label="3:00 PM">3:00 PM</option>
-                            <option value="16:00:00" data-label="4:00 PM">4:00 PM</option>
-                            <option value="17:00:00" data-label="5:00 PM">5:00 PM</option>
+                            <?php
+                            $start = strtotime('09:00:00');
+                            $end   = strtotime('17:00:00');
+
+                            for ($t = $start; $t <= $end; $t += 300) {
+                                $value = date('H:i:s', $t);
+                                $label = date('g:i A', $t);
+                                $isSelected = ($selected_time == $value) ? 'selected' : '';
+                                echo "<option value=\"$value\" data-label=\"$label\" $isSelected>$label</option>";
+                            }
+                            ?>
                         </select>
                     </div>
                 </div>
 
                 <label>Mobile Number</label>
-                <input type="text" name="customer_phone" placeholder="0917 123 4567" required>
+                <input type="text" name="customer_phone" placeholder="0917 123 4567"
+                       value="<?php echo htmlspecialchars($entered_phone); ?>" required>
 
                 <label>Notes for your barber (Optional)</label>
-                <input type="text" name="notes" placeholder="e.g., Low taper fade, keep top length">
+                <input type="text" name="notes" placeholder="e.g., Low taper fade, keep top length"
+                       value="<?php echo htmlspecialchars($entered_notes); ?>">
 
                 <button type="submit" class="btn btn-orange btn-full">Confirm Booking ↗</button>
             </form>

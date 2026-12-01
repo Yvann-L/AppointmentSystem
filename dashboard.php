@@ -39,8 +39,9 @@ $appointments = mysqli_query($conn, $sql);
     <header class="navbar">
         <div class="container nav-content">
             <a href="index.php" class="brand">Corner Chair</a>
-            <nav class="nav-links">
+            <nav class="nav-links" id="navLinks">
                 <a href="dashboard.php">Home</a>
+                <a href="services.php">Browse Services</a>
                 <a href="book.php" class="btn btn-orange">+ Book New</a>
                 <a href="logout.php" class="btn btn-dark">Logout</a>
             </nav>
@@ -48,9 +49,12 @@ $appointments = mysqli_query($conn, $sql);
     </header>
 
     <section class="services-section container">
+        <div class="section-header-row">
         <div class="section-heading">
             <p class="eyebrow">CLIENT ACCOUNT</p>
             <h2>Welcome back,<br><em><?php echo $_SESSION['user_name']; ?>.</em></h2>
+        </div>
+            <a href="services.php" class="filter-btn">Browse All Services ↗</a>
         </div>
 
         <?php if (isset($_GET['booked'])): ?>

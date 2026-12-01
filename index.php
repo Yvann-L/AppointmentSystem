@@ -2,7 +2,7 @@
 session_start();
 include 'db.php';
 
-$sql = "SELECT * FROM services ORDER BY id ASC";
+$sql = "SELECT * FROM services ORDER BY id ASC LIMIT 3";
 $result = mysqli_query($conn, $sql);
 ?>
 <!DOCTYPE html>
@@ -64,9 +64,12 @@ $result = mysqli_query($conn, $sql);
 
     <!-- Services Section -->
     <section class="services-section container" id="services">
+        <div class="section-header-row">
         <div class="section-heading">
-            <p class="eyebrow">THE GOOD STUFF</p>
+            <p class="eyebrow">THE GOOD STUFF · BEST SELLERS</p>
             <h2>Make time for<br><em>yourself.</em></h2>
+        </div>
+            <a href="services.php" class="btn btn-dark">See All Services ↗</a>
         </div>
 
         <div class="service-list">
@@ -78,7 +81,7 @@ $result = mysqli_query($conn, $sql);
                     <span class="service-number">0<?php echo $number; ?></span>
                     <div class="service-info">
                         <h3><?php echo $row['name']; ?></h3>
-                        <p><?php echo $row['description']; ?> · <?php echo $row['duration_minutes']; ?> min</p>
+                        <p><?php echo $row['description']; ?> · <?php echo $row['duration_minutes']; ?></p>
                     </div>
                     <strong class="service-price">
                         ₱<?php echo number_format($row['price'], 2); ?>

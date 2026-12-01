@@ -29,6 +29,18 @@ if (isset($_GET['action']) && isset($_GET['id'])) {
         $message = "Barber availability updated.";
         $messageType = "success";
     }
+     elseif ($action == 'delete_service') {
+    // Check if any appointment uses this service first
+    $used = mysqli_query($conn, "SELECT id FROM appointments WHERE service_id = $id");
+    if (mysqli_num_rows($used) > 0) {
+        $message = "Cannot delete this service because existing appointments use it.";
+        $messageType = "error";
+    } else {
+        mysqli_query($conn, "DELETE FROM services WHERE id = $id");
+        $message = "Service removed from the menu.";
+        $messageType = "success";
+    }
+    }
 }
 
 // 3. Handle POST Forms (Walk-In Booking OR Add New Barber)
@@ -44,6 +56,18 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $message = "New barber $barber_name added to the roster!";
             $messageType = "success";
         }
+        } elseif ($form_type == 'add_service') {
+    $srv_name  = mysqli_real_escape_string($conn, $_POST['service_name']);
+    $srv_desc  = mysqli_real_escape_string($conn, $_POST['service_desc']);
+    $srv_price = (float) $_POST['service_price'];
+    $srv_dur   = mysqli_real_escape_string($conn, $_POST['duration_minutes']);
+
+    if ($srv_name != '' && $srv_price >= 0) {
+        mysqli_query($conn, "INSERT INTO services (name, description, price, duration_minutes) 
+                             VALUES ('$srv_name', '$srv_desc', $srv_price, '$srv_dur')");
+        $message = "New service '$srv_name' added to the menu!";
+        $messageType = "success";
+    }
     } else {
         // Walk-In Booking Form
         $customer_name  = mysqli_real_escape_string($conn, $_POST['customer_name']);
@@ -101,6 +125,7 @@ $appointments = mysqli_query($conn, $sql);
 $services      = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
 $activeBarbers = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' ORDER BY name ASC");
 $allBarbers    = mysqli_query($conn, "SELECT * FROM barbers ORDER BY id ASC");
+$allServices = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -255,15 +280,16 @@ $allBarbers    = mysqli_query($conn, "SELECT * FROM barbers ORDER BY id ASC");
                 <div>
                     <label>Time</label>
                     <select name="appointment_time" required>
-                        <option value="09:00:00">9:00 AM</option>
-                        <option value="10:00:00">10:00 AM</option>
-                        <option value="11:00:00">11:00 AM</option>
-                        <option value="13:00:00">1:00 PM</option>
-                        <option value="14:00:00">2:00 PM</option>
-                        <option value="15:00:00">3:00 PM</option>
-                        <option value="16:00:00">4:00 PM</option>
-                        <option value="17:00:00">5:00 PM</option>
-                    </select>
+    <?php
+    $start = strtotime('09:00:00');
+    $end   = strtotime('17:00:00'); // 5:00 PM
+    for ($time = $start; $time <= $end; $time += 300) { // 300 seconds = 5 minutes
+        $value = date('H:i:s', $time);
+        $label = date('g:i A', $time);
+        echo "<option value=\"$value\">$label</option>";
+    }
+    ?>
+</select>
                 </div>
             </div>
 
@@ -310,6 +336,45 @@ $allBarbers    = mysqli_query($conn, "SELECT * FROM barbers ORDER BY id ASC");
             <?php endwhile; ?>
         </div>
     </section>
+    <!-- Service Menu Management Section -->
+<section class="services-section container" id="services-manage">
+    <div class="section-heading">
+        <p class="eyebrow">SERVICE CATALOG</p>
+        <h2>Manage your<br><em>haircut menu.</em></h2>
+    </div>
+
+    <form method="POST" action="admin_dashboard.php#services-manage" class="inline-barber-form">
+        <input type="hidden" name="form_type" value="add_service">
+        <input type="text" name="service_name" placeholder="Service name (e.g., Buzz Cut)" required>
+        <input type="text" name="service_desc" placeholder="Short description" required>
+        <input type="number" step="0.01" name="service_price" placeholder="Price (₱)" required>
+        <input type="text" name="duration_minutes" placeholder="Duration (e.g., 15–20 mins)" required>
+        <button type="submit" class="btn btn-dark">+ Add Service</button>
+    </form>
+
+    <div class="service-list">
+        <?php $sNum = 1; while ($srvItem = mysqli_fetch_assoc($allServices)): ?>
+            <article class="service-row">
+                <span class="service-number"><?php echo str_pad((string)$sNum++, 2, '0', STR_PAD_LEFT); ?></span>
+                <div class="service-info">
+                    <h3>
+                        <?php echo $srvItem['name']; ?>
+                        <?php if ($sNum <= 4): ?>
+                            <span class="badge badge-pending">Home Best Seller</span>
+                        <?php endif; ?>
+                    </h3>
+                    <p><?php echo $srvItem['description']; ?> · <?php echo $srvItem['duration_minutes']; ?></p>
+                </div>
+                <div class="row-right">
+                    <strong class="service-price">₱<?php echo number_format($srvItem['price'], 2); ?></strong>
+                    <a href="admin_dashboard.php?action=delete_service&id=<?php echo $srvItem['id']; ?>#services-manage"
+                       class="btn-small-cancel"
+                       onclick="return confirm('Remove this service from the menu?');">Remove</a>
+                </div>
+            </article>
+        <?php endwhile; ?>
+    </div>
+</section>
 
     <script src="script.js?v=4"></script>
 </body>
