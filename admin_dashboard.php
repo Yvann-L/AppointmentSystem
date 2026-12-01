@@ -2,7 +2,7 @@
 session_start();
 include 'db.php';
 
-// 1. Security Check: Only allow users with role = 'admin'
+// 1. Security Check: Only allow admin
 if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
     header("Location: login.php");
     exit();
@@ -11,7 +11,7 @@ if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
 $message = "";
 $messageType = "";
 
-// 2. Handle Complete / Cancel Actions from the Buttons
+// 2. Handle GET Actions (Complete/Cancel Appointment OR Toggle Barber Status)
 if (isset($_GET['action']) && isset($_GET['id'])) {
     $id = (int) $_GET['id'];
     $action = $_GET['action'];
@@ -24,39 +24,56 @@ if (isset($_GET['action']) && isset($_GET['id'])) {
         mysqli_query($conn, "UPDATE appointments SET status = 'cancelled' WHERE id = $id");
         $message = "Appointment cancelled.";
         $messageType = "error";
-    }
-}
-
-// 3. Handle Walk-In Booking Form Submission
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $customer_name  = mysqli_real_escape_string($conn, $_POST['customer_name']);
-    $customer_phone = mysqli_real_escape_string($conn, $_POST['customer_phone']);
-    $service_id     = (int) $_POST['service_id'];
-    $barber_id      = (int) $_POST['barber_id'];
-    $date           = mysqli_real_escape_string($conn, $_POST['appointment_date']);
-    $time           = mysqli_real_escape_string($conn, $_POST['appointment_time']);
-    $notes          = mysqli_real_escape_string($conn, $_POST['notes']);
-
-    // Check if the barber is already booked at that date & time
-    $check = mysqli_query($conn, "SELECT id FROM appointments 
-                                  WHERE barber_id = $barber_id 
-                                    AND appointment_date = '$date' 
-                                    AND appointment_time = '$time' 
-                                    AND status != 'cancelled'");
-
-    if (mysqli_num_rows($check) > 0) {
-        $message = "That barber already has a booking at that date and time.";
-        $messageType = "error";
-    } else {
-        $insert = "INSERT INTO appointments (customer_name, customer_phone, barber_id, service_id, appointment_date, appointment_time, status, notes)
-                   VALUES ('$customer_name', '$customer_phone', $barber_id, $service_id, '$date', '$time', 'pending', '$notes')";
-        mysqli_query($conn, $insert);
-        $message = "Walk-in appointment added for $customer_name!";
+    } elseif ($action == 'toggle_barber') {
+        mysqli_query($conn, "UPDATE barbers SET status = IF(status = 'active', 'off_duty', 'active') WHERE id = $id");
+        $message = "Barber availability updated.";
         $messageType = "success";
     }
 }
 
-// 4. Calculate Top Summary Numbers
+// 3. Handle POST Forms (Walk-In Booking OR Add New Barber)
+if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $form_type = isset($_POST['form_type']) ? $_POST['form_type'] : 'walkin';
+
+    if ($form_type == 'add_barber') {
+        $barber_name = mysqli_real_escape_string($conn, $_POST['barber_name']);
+        $specialty   = mysqli_real_escape_string($conn, $_POST['specialty']);
+
+        if ($barber_name != '') {
+            mysqli_query($conn, "INSERT INTO barbers (name, specialty, status) VALUES ('$barber_name', '$specialty', 'active')");
+            $message = "New barber $barber_name added to the roster!";
+            $messageType = "success";
+        }
+    } else {
+        // Walk-In Booking Form
+        $customer_name  = mysqli_real_escape_string($conn, $_POST['customer_name']);
+        $customer_phone = mysqli_real_escape_string($conn, $_POST['customer_phone']);
+        $service_id     = (int) $_POST['service_id'];
+        $barber_id      = (int) $_POST['barber_id'];
+        $date           = mysqli_real_escape_string($conn, $_POST['appointment_date']);
+        $time           = mysqli_real_escape_string($conn, $_POST['appointment_time']);
+        $notes          = mysqli_real_escape_string($conn, $_POST['notes']);
+
+        $check = mysqli_query($conn, "SELECT id FROM appointments 
+                                      WHERE barber_id = $barber_id 
+                                        AND appointment_date = '$date' 
+                                        AND appointment_time = '$time' 
+                                        AND status != 'cancelled'");
+
+        if (mysqli_num_rows($check) > 0) {
+            $message = "That barber already has a booking at that date and time.";
+            $messageType = "error";
+        } else {
+            $insert = "INSERT INTO appointments (customer_name, customer_phone, barber_id, service_id, appointment_date, appointment_time, status, notes)
+                       VALUES ('$customer_name', '$customer_phone', $barber_id, $service_id, '$date', '$time', 'pending', '$notes')";
+            mysqli_query($conn, $insert);
+            $message = "Walk-in appointment added for $customer_name!";
+            $messageType = "success";
+        }
+    }
+}
+
+// 4. Summary Metrics
 $today = date('Y-m-d');
 $todayCount     = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS total FROM appointments WHERE appointment_date = '$today' AND status != 'cancelled'"))['total'];
 $pendingCount   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS total FROM appointments WHERE status = 'pending'"))['total'];
@@ -64,7 +81,7 @@ $completedCount = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS tot
 $revenueRow     = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COALESCE(SUM(s.price), 0) AS total FROM appointments a JOIN services s ON a.service_id = s.id WHERE a.status = 'completed'"));
 $totalRevenue   = $revenueRow['total'];
 
-// 5. Filter Appointments by Status Tab
+// 5. Filter Appointments
 $filterStatus = isset($_GET['status']) ? $_GET['status'] : 'all';
 $whereClause = "";
 if ($filterStatus != 'all') {
@@ -72,17 +89,18 @@ if ($filterStatus != 'all') {
     $whereClause = "WHERE a.status = '$safeStatus'";
 }
 
-$sql = "SELECT a.*, s.name AS service_name, s.price, u.name AS barber_name
+$sql = "SELECT a.*, s.name AS service_name, s.price, b.name AS barber_name
         FROM appointments a
         JOIN services s ON a.service_id = s.id
-        JOIN users u ON a.barber_id = u.id
+        JOIN barbers b ON a.barber_id = b.id
         $whereClause
         ORDER BY a.appointment_date DESC, a.appointment_time ASC";
 $appointments = mysqli_query($conn, $sql);
 
-// Dropdown options for the Walk-In form
-$services = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
-$barbers  = mysqli_query($conn, "SELECT * FROM users WHERE role = 'barber' ORDER BY name ASC");
+// Dropdown & Roster Lists
+$services      = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
+$activeBarbers = mysqli_query($conn, "SELECT * FROM barbers WHERE status = 'active' ORDER BY name ASC");
+$allBarbers    = mysqli_query($conn, "SELECT * FROM barbers ORDER BY id ASC");
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -90,7 +108,7 @@ $barbers  = mysqli_query($conn, "SELECT * FROM users WHERE role = 'barber' ORDER
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Dashboard — Corner Chair</title>
-    <link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -99,6 +117,7 @@ $barbers  = mysqli_query($conn, "SELECT * FROM users WHERE role = 'barber' ORDER
             <a href="admin_dashboard.php" class="brand">Corner Chair <span style="color:#d96b27;">Admin</span></a>
             <nav class="nav-links" id="navLinks">
                 <a href="#walkin">Add Walk-In</a>
+                <a href="#barbers">Barbers</a>
                 <a href="logout.php" class="btn btn-dark">Logout</a>
             </nav>
             <button class="menu-toggle" id="menuToggle">☰</button>
@@ -202,6 +221,8 @@ $barbers  = mysqli_query($conn, "SELECT * FROM users WHERE role = 'barber' ORDER
         </div>
 
         <form method="POST" action="admin_dashboard.php" class="walkin-card">
+            <input type="hidden" name="form_type" value="walkin">
+
             <label>Client Name</label>
             <input type="text" name="customer_name" placeholder="Walk-in client name" required>
 
@@ -221,7 +242,7 @@ $barbers  = mysqli_query($conn, "SELECT * FROM users WHERE role = 'barber' ORDER
             <label>Barber</label>
             <select name="barber_id" required>
                 <option value="">-- Choose barber --</option>
-                <?php while ($b = mysqli_fetch_assoc($barbers)): ?>
+                <?php while ($b = mysqli_fetch_assoc($activeBarbers)): ?>
                     <option value="<?php echo $b['id']; ?>"><?php echo $b['name']; ?></option>
                 <?php endwhile; ?>
             </select>
@@ -253,6 +274,43 @@ $barbers  = mysqli_query($conn, "SELECT * FROM users WHERE role = 'barber' ORDER
         </form>
     </section>
 
-    <script src="script.js"></script>
+    <!-- Barber Roster Management Section -->
+    <section class="services-section container" id="barbers">
+        <div class="section-heading">
+            <p class="eyebrow">SHOP ROSTER</p>
+            <h2>Manage your<br><em>barbers.</em></h2>
+        </div>
+
+        <form method="POST" action="admin_dashboard.php#barbers" class="inline-barber-form">
+            <input type="hidden" name="form_type" value="add_barber">
+            <input type="text" name="barber_name" placeholder="New barber name (e.g., Carlo Cruz)" required>
+            <input type="text" name="specialty" placeholder="Specialty (e.g., Taper Fades)" required>
+            <button type="submit" class="btn btn-dark">+ Add Barber</button>
+        </form>
+
+        <div class="service-list">
+            <?php $bNum = 1; while ($barber = mysqli_fetch_assoc($allBarbers)): ?>
+                <article class="service-row">
+                    <span class="service-number">0<?php echo $bNum++; ?></span>
+                    <div class="service-info">
+                        <h3>
+                            <?php echo $barber['name']; ?>
+                            <span class="badge <?php echo $barber['status'] == 'active' ? 'badge-completed' : 'badge-cancelled'; ?>">
+                                <?php echo $barber['status'] == 'active' ? 'Active' : 'Off Duty'; ?>
+                            </span>
+                        </h3>
+                        <p>Specialty: <?php echo $barber['specialty']; ?></p>
+                    </div>
+                    <div class="row-right">
+                        <a href="admin_dashboard.php?action=toggle_barber&id=<?php echo $barber['id']; ?>#barbers" class="filter-btn">
+                            <?php echo $barber['status'] == 'active' ? 'Set Off Duty' : 'Set Active'; ?>
+                        </a>
+                    </div>
+                </article>
+            <?php endwhile; ?>
+        </div>
+    </section>
+
+    <script src="script.js?v=4"></script>
 </body>
 </html>

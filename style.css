@@ -544,3 +544,20 @@ h1 em, h2 em {
     color: #ffffff;
     font-family: inherit;
 }
+/* === Manage Barbers Form === */
+.inline-barber-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 20px;
+}
+
+.inline-barber-form input {
+    flex: 1 1 220px;
+    padding: 12px 14px;
+    border: 1px solid rgba(28, 25, 23, 0.22);
+    border-radius: 10px;
+    font-size: 0.95rem;
+    font-family: inherit;
+    background-color: #ffffff;
+}

@@ -17,11 +17,11 @@ if (isset($_GET['cancel_id'])) {
     exit();
 }
 
-// Fetch this customer's appointments
-$sql = "SELECT a.*, s.name AS service_name, s.price, u.name AS barber_name
+// Fetch this customer's appointments (joined with barbers table)
+$sql = "SELECT a.*, s.name AS service_name, s.price, b.name AS barber_name
         FROM appointments a
         JOIN services s ON a.service_id = s.id
-        JOIN users u ON a.barber_id = u.id
+        JOIN barbers b ON a.barber_id = b.id
         WHERE a.customer_name = '$customer_name'
         ORDER BY a.appointment_date DESC, a.appointment_time ASC";
 $appointments = mysqli_query($conn, $sql);
@@ -32,7 +32,7 @@ $appointments = mysqli_query($conn, $sql);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>My Dashboard — Corner Chair</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
