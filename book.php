@@ -7,10 +7,14 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
+function getDurationMinutes($durationStr) {
+    preg_match_all('/\d+/', (string)$durationStr, $matches);
+    return !empty($matches[0]) ? (int) max($matches[0]) : 15;
+}
+
 $message = "";
 $messageType = "";
 
-// Variables to remember what the user typed/selected
 $selected_service = 0;
 $selected_barber  = 0;
 $selected_date    = "";
@@ -19,7 +23,6 @@ $entered_phone    = "";
 $entered_notes    = "";
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    // Save raw inputs to refill the form if validation fails
     $selected_service = (int) ($_POST['service_id'] ?? 0);
     $selected_barber  = (int) ($_POST['barber_id'] ?? 0);
     $selected_date    = $_POST['appointment_date'] ?? '';
@@ -27,14 +30,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $entered_phone    = trim($_POST['customer_phone'] ?? '');
     $entered_notes    = trim($_POST['notes'] ?? '');
 
-    // Escape values for safe SQL queries
     $customer_name  = mysqli_real_escape_string($conn, $_SESSION['user_name']);
     $customer_phone = mysqli_real_escape_string($conn, $entered_phone);
     $date           = mysqli_real_escape_string($conn, $selected_date);
     $time           = mysqli_real_escape_string($conn, $selected_time);
     $notes          = mysqli_real_escape_string($conn, $entered_notes);
 
-    // 1. Check if the selected barber is currently off duty
+    // 1. Check if selected barber is off duty
     $barberCheck = mysqli_query($conn, "SELECT name, status FROM barbers WHERE id = $selected_barber");
     $barberData  = mysqli_fetch_assoc($barberCheck);
 
@@ -45,16 +47,38 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $message = "Please choose a future date and time.";
         $messageType = "error";
     } else {
-        // 2. Check for double-booking
-        $checkSql = "SELECT id FROM appointments 
-                     WHERE barber_id = $selected_barber 
-                       AND appointment_date = '$date' 
-                       AND appointment_time = '$time' 
-                       AND status != 'cancelled'";
-        $checkResult = mysqli_query($conn, $checkSql);
+        // 2. Get duration of the requested service
+        $srvRes = mysqli_query($conn, "SELECT duration_minutes FROM services WHERE id = $selected_service");
+        $srvRow = mysqli_fetch_assoc($srvRes);
+        $newDuration = $srvRow ? getDurationMinutes($srvRow['duration_minutes']) : 15;
 
-        if (mysqli_num_rows($checkResult) > 0) {
-            $message = "Sorry, that barber is already booked at that date and time.";
+        $newStart = strtotime("$date $time");
+        $newEnd   = $newStart + ($newDuration * 60);
+
+        // 3. Check for any overlapping booking on that barber & date
+        $existingSql = "SELECT a.appointment_time, s.duration_minutes
+                        FROM appointments a
+                        JOIN services s ON a.service_id = s.id
+                        WHERE a.barber_id = $selected_barber
+                          AND a.appointment_date = '$date'
+                          AND a.status != 'cancelled'";
+        $existingRes = mysqli_query($conn, $existingSql);
+
+        $conflictWindow = "";
+        while ($row = mysqli_fetch_assoc($existingRes)) {
+            $exStart = strtotime("$date " . $row['appointment_time']);
+            $exDur   = getDurationMinutes($row['duration_minutes']);
+            $exEnd   = $exStart + ($exDur * 60);
+
+            if ($newStart < $exEnd && $newEnd > $exStart) {
+                $conflictWindow = date('g:i A', $exStart) . " to " . date('g:i A', $exEnd);
+                break;
+            }
+        }
+
+        if ($conflictWindow != "") {
+            $barberName = $barberData ? $barberData['name'] : "That barber";
+            $message = "Sorry, $barberName is booked from $conflictWindow on that date. Please choose another time.";
             $messageType = "error";
         } else {
             $insertSql = "INSERT INTO appointments (customer_name, customer_phone, barber_id, service_id, appointment_date, appointment_time, status, notes)
@@ -80,7 +104,7 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Book Appointment — Corner Chair</title>
-    <link rel="stylesheet" href="style.css?v=5">
+    <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -107,7 +131,7 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
 
             <form method="POST" action="book.php" class="simple-form">
                 <label>Select Service</label>
-                <select name="service_id" required>
+                <select name="service_id" id="serviceSelect" required>
                     <option value="">-- Choose a haircut --</option>
                     <?php while ($srv = mysqli_fetch_assoc($services)): ?>
                         <option value="<?php echo $srv['id']; ?>" <?php echo ($selected_service == $srv['id']) ? 'selected' : ''; ?>>
@@ -170,6 +194,6 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
         </div>
     </section>
 
-    <script src="script.js?v=4"></script>
+    <script src="script.js?v=7"></script>
 </body>
 </html>

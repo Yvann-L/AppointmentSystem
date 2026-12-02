@@ -8,16 +8,19 @@ if (menuToggle && navLinks) {
     });
 }
 
-// 2. Disable already-booked time slots on book.php
-const barberSelect = document.getElementById("barberSelect");
-const dateInput = document.getElementById("dateInput");
-const timeSelect = document.getElementById("timeSelect");
+// 2. Disable booked & overlapping time slots
+const serviceSelect = document.getElementById("serviceSelect");
+const barberSelect  = document.getElementById("barberSelect");
+const dateInput     = document.getElementById("dateInput");
+const timeSelect    = document.getElementById("timeSelect");
 
 function updateAvailableSlots() {
     if (!barberSelect || !dateInput || !timeSelect) return;
 
-    const barberId = barberSelect.value;
-    const date = dateInput.value;
+    const barberId  = barberSelect.value;
+    const date      = dateInput.value;
+    const serviceId = serviceSelect ? serviceSelect.value : 0;
+    const excludeId = timeSelect.getAttribute("data-exclude-id") || 0;
 
     // Reset all time options first
     for (let option of timeSelect.options) {
@@ -29,9 +32,7 @@ function updateAvailableSlots() {
 
     if (barberId === "" || date === "") return;
 
-    const excludeId = timeSelect.getAttribute("data-exclude-id") || 0;
-
-    fetch(`get_booked_slots.php?barber_id=${barberId}&date=${date}&exclude_id=${excludeId}`)
+    fetch(`get_booked_slots.php?barber_id=${barberId}&date=${date}&service_id=${serviceId}&exclude_id=${excludeId}`)
         .then(response => response.json())
         .then(bookedTimes => {
             for (let option of timeSelect.options) {
@@ -40,7 +41,6 @@ function updateAvailableSlots() {
                     option.text = option.getAttribute("data-label") + " (Booked)";
                 }
             }
-            // Clear selection if the user had picked a now-disabled time
             if (timeSelect.selectedOptions[0] && timeSelect.selectedOptions[0].disabled) {
                 timeSelect.value = "";
             }
@@ -50,5 +50,8 @@ function updateAvailableSlots() {
 if (barberSelect && dateInput) {
     barberSelect.addEventListener("change", updateAvailableSlots);
     dateInput.addEventListener("change", updateAvailableSlots);
-    updateAvailableSlots(); // Run immediately on page load
+    if (serviceSelect) {
+        serviceSelect.addEventListener("change", updateAvailableSlots);
+    }
+    updateAvailableSlots();
 }

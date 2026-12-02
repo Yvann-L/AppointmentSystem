@@ -8,6 +8,11 @@ if (!isset($_SESSION['user_id']) || $_SESSION['user_role'] != 'admin') {
     exit();
 }
 
+function getDurationMinutes($durationStr) {
+    preg_match_all('/\d+/', (string)$durationStr, $matches);
+    return !empty($matches[0]) ? (int) max($matches[0]) : 15;
+}
+
 $message = "";
 $messageType = "";
 
@@ -41,7 +46,7 @@ if (isset($_GET['action']) && isset($_GET['id'])) {
     }
 }
 
-// 3. Handle POST Forms (Walk-In Booking, Add Barber, Add Service)
+// 3. Handle POST Forms (Walk-In Booking, Add Barber, Add Service, Edit Service)
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $form_type = isset($_POST['form_type']) ? $_POST['form_type'] : 'walkin';
 
@@ -66,7 +71,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $message = "New service '$srv_name' added to the menu!";
             $messageType = "success";
         }
-        } elseif ($form_type == 'edit_service') {
+    } elseif ($form_type == 'edit_service') {
         $srv_id    = (int) $_POST['service_id'];
         $srv_name  = mysqli_real_escape_string($conn, $_POST['service_name']);
         $srv_desc  = mysqli_real_escape_string($conn, $_POST['service_desc']);
@@ -84,7 +89,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $messageType = "success";
         }
     } else {
-        // Walk-In Booking Form
+        // Walk-In Booking Form with Duration Overlap Check
         $customer_name  = mysqli_real_escape_string($conn, $_POST['customer_name']);
         $customer_phone = mysqli_real_escape_string($conn, $_POST['customer_phone']);
         $service_id     = (int) $_POST['service_id'];
@@ -93,14 +98,32 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $time           = mysqli_real_escape_string($conn, $_POST['appointment_time']);
         $notes          = mysqli_real_escape_string($conn, $_POST['notes']);
 
-        $check = mysqli_query($conn, "SELECT id FROM appointments 
-                                      WHERE barber_id = $barber_id 
-                                        AND appointment_date = '$date' 
-                                        AND appointment_time = '$time' 
-                                        AND status != 'cancelled'");
+        $srvRes = mysqli_query($conn, "SELECT duration_minutes FROM services WHERE id = $service_id");
+        $srvRow = mysqli_fetch_assoc($srvRes);
+        $newDuration = $srvRow ? getDurationMinutes($srvRow['duration_minutes']) : 15;
 
-        if (mysqli_num_rows($check) > 0) {
-            $message = "That barber already has a booking at that date and time.";
+        $newStart = strtotime("$date $time");
+        $newEnd   = $newStart + ($newDuration * 60);
+
+        $existingRes = mysqli_query($conn, "SELECT a.appointment_time, s.duration_minutes
+                                            FROM appointments a
+                                            JOIN services s ON a.service_id = s.id
+                                            WHERE a.barber_id = $barber_id
+                                              AND a.appointment_date = '$date'
+                                              AND a.status != 'cancelled'");
+        $conflictWindow = "";
+        while ($row = mysqli_fetch_assoc($existingRes)) {
+            $exStart = strtotime("$date " . $row['appointment_time']);
+            $exEnd   = $exStart + (getDurationMinutes($row['duration_minutes']) * 60);
+
+            if ($newStart < $exEnd && $newEnd > $exStart) {
+                $conflictWindow = date('g:i A', $exStart) . " to " . date('g:i A', $exEnd);
+                break;
+            }
+        }
+
+        if ($conflictWindow != "") {
+            $message = "That barber is already booked from $conflictWindow on that date.";
             $messageType = "error";
         } else {
             $insert = "INSERT INTO appointments (customer_name, customer_phone, barber_id, service_id, appointment_date, appointment_time, status, notes)
@@ -110,7 +133,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $messageType = "success";
         }
     }
-    
 }
 
 // 4. Summary Metrics
@@ -119,26 +141,22 @@ $todayCount     = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS tot
 $pendingCount   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS total FROM appointments WHERE status = 'pending'"))['total'];
 $completedCount = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS total FROM appointments WHERE status = 'completed'"))['total'];
 $revenueRow     = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COALESCE(SUM(s.price), 0) AS total FROM appointments a JOIN services s ON a.service_id = s.id WHERE a.status = 'completed'"));
-$totalRevenue   = $revenueRow['total'];
+$totalRevenue   =$revenueRow['total'];
 
 // 5. Combined Filters (Status + Date + Search)
-$filterStatus = isset($_GET['status']) ? $_GET['status'] : 'all';
-$filterDate   = isset($_GET['date']) ? trim($_GET['date']) : '';
-$searchQuery  = isset($_GET['q']) ? trim($_GET['q']) : '';
+$filterStatus = isset($_GET['status']) ?$_GET['status'] : 'all';
+$filterDate   = isset($_GET['date']) ? trim($_GET['date']) : '';$searchQuery  = isset($_GET['q']) ? trim($_GET['q']) : '';
 
 $conditions = [];
 
-if ($filterStatus != 'all') {
-    $safeStatus = mysqli_real_escape_string($conn, $filterStatus);
+if ($filterStatus != 'all') {$safeStatus = mysqli_real_escape_string($conn,$filterStatus);
     $conditions[] = "a.status = '$safeStatus'";
 }
-if ($filterDate != '') {
-    $safeDate = mysqli_real_escape_string($conn, $filterDate);
+if ($filterDate != '') {$safeDate = mysqli_real_escape_string($conn,$filterDate);
     $conditions[] = "a.appointment_date = '$safeDate'";
 }
 if ($searchQuery != '') {
-    $safeSearch = mysqli_real_escape_string($conn, $searchQuery);
-    $conditions[] = "(a.customer_name LIKE '%$safeSearch%' 
+    $safeSearch = mysqli_real_escape_string($conn, $searchQuery);$conditions[] = "(a.customer_name LIKE '%$safeSearch%' 
                       OR a.customer_phone LIKE '%$safeSearch%' 
                       OR b.name LIKE '%$safeSearch%' 
                       OR s.name LIKE '%$safeSearch%')";
@@ -155,7 +173,7 @@ $sql = "SELECT a.*, s.name AS service_name, s.price, b.name AS barber_name
         JOIN barbers b ON a.barber_id = b.id
         $whereClause
         ORDER BY a.appointment_date DESC, a.appointment_time ASC";
-$appointments = mysqli_query($conn, $sql);
+$appointments = mysqli_query($conn,$sql);
 
 // Dropdown & Roster Lists
 $services      = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
@@ -227,18 +245,16 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
                    value="<?php echo htmlspecialchars($searchQuery); ?>">
             <input type="date" name="date" value="<?php echo htmlspecialchars($filterDate); ?>">
             <button type="submit" class="btn btn-dark">Search</button>
-            <a href="admin_dashboard.php?status=<?php echo urlencode($filterStatus); ?>&date=<?php echo $today; ?>"
-               class="filter-btn <?php echo $filterDate == $today ? 'active' : ''; ?>">Today</a>
-            <?php if ($filterDate != '' || $searchQuery != '' || $filterStatus != 'all'): ?>
+            <a href="admin_dashboard.php?status=<?php echo urlencode($filterStatus); ?>&date=<?php echo$today; ?>"
+               class="filter-btn <?php echo $filterDate ==$today ? 'active' : ''; ?>">Today</a>
+            <?php if ($filterDate != '' || $searchQuery != '' ||$filterStatus != 'all'): ?>
                 <a href="admin_dashboard.php" class="filter-btn">Reset</a>
             <?php endif; ?>
         </form>
 
-        <!-- Status Filter Tabs (Preserves Date & Search) -->
+        <!-- Status Filter Tabs -->
         <div class="filter-bar">
-            <?php
-            $baseQuery = "&date=" . urlencode($filterDate) . "&q=" . urlencode($searchQuery);
-            ?>
+            <?php $baseQuery = "&date=" . urlencode($filterDate) . "&q=" . urlencode($searchQuery); ?>
             <a href="admin_dashboard.php?status=all<?php echo $baseQuery; ?>" class="filter-btn <?php echo $filterStatus == 'all' ? 'active' : ''; ?>">All</a>
             <a href="admin_dashboard.php?status=pending<?php echo $baseQuery; ?>" class="filter-btn <?php echo $filterStatus == 'pending' ? 'active' : ''; ?>">Pending</a>
             <a href="admin_dashboard.php?status=completed<?php echo $baseQuery; ?>" class="filter-btn <?php echo $filterStatus == 'completed' ? 'active' : ''; ?>">Completed</a>
@@ -256,21 +272,21 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
 
                         <div class="service-info">
                             <h3>
-                                <?php echo $row['customer_name']; ?>
+                                <?php echo htmlspecialchars($row['customer_name']); ?>
                                 <span class="badge badge-<?php echo $row['status']; ?>">
                                     <?php echo ucfirst($row['status']); ?>
                                 </span>
                             </h3>
                             <p>
-                                <strong><?php echo $row['service_name']; ?></strong> ·
-                                Barber: <?php echo $row['barber_name']; ?> ·
+                                <strong><?php echo htmlspecialchars($row['service_name']); ?></strong> ·
+                                Barber: <?php echo htmlspecialchars($row['barber_name']); ?> ·
                                 <?php echo date('M d, Y', strtotime($row['appointment_date'])); ?> at
                                 <?php echo date('g:i A', strtotime($row['appointment_time'])); ?>
                             </p>
                             <?php if ($row['customer_phone'] != "" || $row['notes'] != ""): ?>
                                 <p style="font-size: 0.82rem; margin-top: 4px;">
-                                    Phone: <?php echo $row['customer_phone']; ?>
-                                    <?php echo $row['notes'] != "" ? " · Note: " . $row['notes'] : ""; ?>
+                                    Phone: <?php echo htmlspecialchars($row['customer_phone']); ?>
+                                    <?php echo $row['notes'] != "" ? " · Note: " . htmlspecialchars($row['notes']) : ""; ?>
                                 </p>
                             <?php endif; ?>
                         </div>
@@ -313,7 +329,7 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
                 <option value="">-- Choose service --</option>
                 <?php while ($srv = mysqli_fetch_assoc($services)): ?>
                     <option value="<?php echo $srv['id']; ?>">
-                        <?php echo $srv['name']; ?> — ₱<?php echo number_format($srv['price'], 2); ?>
+                        <?php echo htmlspecialchars($srv['name']); ?> — ₱<?php echo number_format($srv['price'], 2); ?> (<?php echo htmlspecialchars($srv['duration_minutes']); ?>)
                     </option>
                 <?php endwhile; ?>
             </select>
@@ -322,7 +338,7 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
             <select name="barber_id" required>
                 <option value="">-- Choose barber --</option>
                 <?php while ($b = mysqli_fetch_assoc($activeBarbers)): ?>
-                    <option value="<?php echo $b['id']; ?>"><?php echo $b['name']; ?></option>
+                    <option value="<?php echo $b['id']; ?>"><?php echo htmlspecialchars($b['name']); ?></option>
                 <?php endwhile; ?>
             </select>
 
@@ -335,11 +351,10 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
                     <label>Time</label>
                     <select name="appointment_time" required>
                         <?php
-                        $start = strtotime('09:00:00');
-                        $end   = strtotime('17:00:00');
+                        $start = strtotime('09:00:00');$end   = strtotime('17:00:00');
                         for ($time = $start; $time <= $end; $time += 300) {
-                            $value = date('H:i:s', $time);
-                            $label = date('g:i A', $time);
+                            $value = date('H:i:s',$time);
+                            $label = date('g:i A',$time);
                             echo "<option value=\"$value\">$label</option>";
                         }
                         ?>
@@ -374,12 +389,12 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
                     <span class="service-number"><?php echo str_pad((string)$bNum++, 2, '0', STR_PAD_LEFT); ?></span>
                     <div class="service-info">
                         <h3>
-                            <?php echo $barber['name']; ?>
+                            <?php echo htmlspecialchars($barber['name']); ?>
                             <span class="badge <?php echo $barber['status'] == 'active' ? 'badge-completed' : 'badge-cancelled'; ?>">
                                 <?php echo $barber['status'] == 'active' ? 'Active' : 'Off Duty'; ?>
                             </span>
                         </h3>
-                        <p>Specialty: <?php echo $barber['specialty']; ?></p>
+                        <p>Specialty: <?php echo htmlspecialchars($barber['specialty']); ?></p>
                     </div>
                     <div class="row-right">
                         <a href="admin_dashboard.php?action=toggle_barber&id=<?php echo $barber['id']; ?>#barbers" class="filter-btn">
@@ -409,13 +424,12 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
 
         <div class="service-list">
             <?php
-            $editServiceId = isset($_GET['edit_service']) ? (int) $_GET['edit_service'] : 0;
+            $editServiceId = isset($_GET['edit_service']) ? (int)$_GET['edit_service'] : 0;
             $sNum = 1;
             while ($srvItem = mysqli_fetch_assoc($allServices)):
-                $currentNum = $sNum++;
+                $currentNum =$sNum++;
             ?>
-                <?php if ($editServiceId === (int) $srvItem['id']): ?>
-                    <!-- Inline Edit Mode for Selected Service -->
+                <?php if ($editServiceId === (int)$srvItem['id']): ?>
                     <form method="POST" action="admin_dashboard.php#services-manage" class="inline-barber-form" style="padding: 18px 0; border-bottom: 1px solid rgba(28, 25, 23, 0.15);">
                         <input type="hidden" name="form_type" value="edit_service">
                         <input type="hidden" name="service_id" value="<?php echo $srvItem['id']; ?>">
@@ -429,7 +443,6 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
                         <a href="admin_dashboard.php#services-manage" class="filter-btn">Cancel</a>
                     </form>
                 <?php else: ?>
-                    <!-- Normal Display Row -->
                     <article class="service-row">
                         <span class="service-number"><?php echo str_pad((string)$currentNum, 2, '0', STR_PAD_LEFT); ?></span>
                         <div class="service-info">
@@ -457,6 +470,6 @@ $allServices   = mysqli_query($conn, "SELECT * FROM services ORDER BY id ASC");
         </div>
     </section>
 
-    <script src="script.js?v=5"></script>
+    <script src="script.js?v=7"></script>
 </body>
 </html>

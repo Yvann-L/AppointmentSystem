@@ -7,6 +7,11 @@ if (!isset($_SESSION['user_id'])) {
     exit();
 }
 
+function getDurationMinutes($durationStr) {
+    preg_match_all('/\d+/', (string)$durationStr, $matches);
+    return !empty($matches[0]) ? (int) max($matches[0]) : 15;
+}
+
 $customer_name = mysqli_real_escape_string($conn, $_SESSION['user_name']);
 $message = "";
 $messageType = "";
@@ -19,15 +24,15 @@ if (isset($_GET['cancel_id'])) {
     exit();
 }
 
-// 2. Handle Reschedule Form Submission
+// 2. Handle Reschedule Form Submission with Duration Overlap Check
 $reschedule_id = isset($_GET['reschedule_id']) ? (int) $_GET['reschedule_id'] : 0;
 
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['reschedule_submit'])) {
-    $appt_id    = (int) $_POST['appointment_id'];
-    $new_barber = (int) $_POST['barber_id'];
-    $new_date   = mysqli_real_escape_string($conn, $_POST['appointment_date']);
-    $new_time   = mysqli_real_escape_string($conn, $_POST['appointment_time']);
-    $reschedule_id = $appt_id; // Keep form open if validation fails
+    $appt_id       = (int) $_POST['appointment_id'];
+    $new_barber    = (int) $_POST['barber_id'];
+    $new_date      = mysqli_real_escape_string($conn, $_POST['appointment_date']);
+    $new_time      = mysqli_real_escape_string($conn, $_POST['appointment_time']);
+    $reschedule_id = $appt_id;
 
     // Check if selected barber is off duty
     $barberCheck = mysqli_query($conn, "SELECT name, status FROM barbers WHERE id = $new_barber");
@@ -40,16 +45,40 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['reschedule_submit'])) 
         $message = "Please choose a future date and time.";
         $messageType = "error";
     } else {
-        // Check for double-booking (excluding this appointment's own ID)
-        $conflict = mysqli_query($conn, "SELECT id FROM appointments 
-                                         WHERE barber_id = $new_barber 
-                                           AND appointment_date = '$new_date' 
-                                           AND appointment_time = '$new_time' 
-                                           AND status != 'cancelled'
-                                           AND id != $appt_id");
+        // Get duration of this appointment's service
+        $apptSrvRes = mysqli_query($conn, "SELECT s.duration_minutes 
+                                           FROM appointments a 
+                                           JOIN services s ON a.service_id = s.id 
+                                           WHERE a.id = $appt_id");
+        $apptSrvRow  = mysqli_fetch_assoc($apptSrvRes);
+        $newDuration = $apptSrvRow ? getDurationMinutes($apptSrvRow['duration_minutes']) : 15;
 
-        if (mysqli_num_rows($conflict) > 0) {
-            $message = "Sorry, that barber is already booked at that date and time.";
+        $newStart = strtotime("$new_date $new_time");
+        $newEnd   = $newStart + ($newDuration * 60);
+
+        // Check for overlapping bookings (excluding this appointment's own ID)
+        $existingRes = mysqli_query($conn, "SELECT a.appointment_time, s.duration_minutes
+                                            FROM appointments a
+                                            JOIN services s ON a.service_id = s.id
+                                            WHERE a.barber_id = $new_barber
+                                              AND a.appointment_date = '$new_date'
+                                              AND a.status != 'cancelled'
+                                              AND a.id != $appt_id");
+
+        $conflictWindow = "";
+        while ($exRow = mysqli_fetch_assoc($existingRes)) {
+            $exStart = strtotime("$new_date " . $exRow['appointment_time']);
+            $exEnd   = $exStart + (getDurationMinutes($exRow['duration_minutes']) * 60);
+
+            if ($newStart < $exEnd && $newEnd > $exStart) {
+                $conflictWindow = date('g:i A', $exStart) . " to " . date('g:i A', $exEnd);
+                break;
+            }
+        }
+
+        if ($conflictWindow != "") {
+            $barberName = $barberData ? $barberData['name'] : "That barber";
+            $message = "Sorry, $barberName is booked from $conflictWindow on that date. Please choose another time.";
             $messageType = "error";
         } else {
             mysqli_query($conn, "UPDATE appointments 
@@ -65,7 +94,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['reschedule_submit'])) 
     }
 }
 
-// 3. Fetch this customer's appointments (joined with barbers table)
+// 3. Fetch this customer's appointments
 $sql = "SELECT a.*, s.name AS service_name, s.price, b.name AS barber_name
         FROM appointments a
         JOIN services s ON a.service_id = s.id
@@ -74,7 +103,7 @@ $sql = "SELECT a.*, s.name AS service_name, s.price, b.name AS barber_name
         ORDER BY a.appointment_date DESC, a.appointment_time ASC";
 $appointments = mysqli_query($conn, $sql);
 
-// Load barbers list if the client is currently rescheduling an appointment
+// Load barbers list if rescheduling
 $barbersList = [];
 if ($reschedule_id > 0) {
     $bRes = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name ASC");
@@ -168,10 +197,11 @@ if ($reschedule_id > 0) {
                     </article>
 
                     <?php if ($row['status'] == 'pending' && $reschedule_id === (int) $row['id']): ?>
-                        <!-- Inline Reschedule Form -->
+                        <!-- Hidden input so script.js knows this appointment's service duration -->
                         <form method="POST" action="dashboard.php?reschedule_id=<?php echo $row['id']; ?>" class="inline-barber-form" style="padding: 18px 0; border-bottom: 1px solid rgba(28, 25, 23, 0.15);">
                             <input type="hidden" name="reschedule_submit" value="1">
                             <input type="hidden" name="appointment_id" value="<?php echo $row['id']; ?>">
+                            <input type="hidden" id="serviceSelect" value="<?php echo $row['service_id']; ?>">
 
                             <select name="barber_id" id="barberSelect" required style="flex: 1 1 200px; padding: 11px 14px; border-radius: 10px; border: 1px solid rgba(28, 25, 23, 0.22); background: #fff;">
                                 <?php foreach ($barbersList as $b): ?>
@@ -209,6 +239,6 @@ if ($reschedule_id > 0) {
         </div>
     </section>
 
-    <script src="script.js?v=6"></script>
+    <script src="script.js?v=7"></script>
 </body>
 </html>
