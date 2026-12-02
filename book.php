@@ -104,13 +104,16 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Book Appointment — Corner Chair</title>
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
     <header class="navbar">
         <div class="container nav-content">
-            <a href="index.php" class="brand">Corner Chair</a>
+            <div class="brand-wrap">
+                <a href="index.php" class="brand">Corner Chair</a>
+                <span id="liveClock" class="live-clock"></span>
+            </div>
             <nav class="nav-links" id="navLinks">
                 <a href="index.php">Home</a>
                 <a href="dashboard.php">My Appointments</a>
@@ -135,7 +138,7 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
                     <option value="">-- Choose a haircut --</option>
                     <?php while ($srv = mysqli_fetch_assoc($services)): ?>
                         <option value="<?php echo $srv['id']; ?>" <?php echo ($selected_service == $srv['id']) ? 'selected' : ''; ?>>
-                            <?php echo $srv['name']; ?> — ₱<?php echo number_format($srv['price'], 2); ?> (<?php echo $srv['duration_minutes']; ?>)
+                            <?php echo htmlspecialchars($srv['name']); ?> — ₱<?php echo number_format($srv['price'], 2); ?> (<?php echo htmlspecialchars($srv['duration_minutes']); ?>)
                         </option>
                     <?php endwhile; ?>
                 </select>
@@ -145,11 +148,11 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
                     <option value="">-- Choose a barber --</option>
                     <?php while ($barber = mysqli_fetch_assoc($barbers)): ?>
                         <option value="<?php echo $barber['id']; ?>" <?php echo ($selected_barber == $barber['id']) ? 'selected' : ''; ?>>
-                            <?php echo $barber['name']; ?>
+                            <?php echo htmlspecialchars($barber['name']); ?>
                             <?php if ($barber['status'] == 'off_duty'): ?>
                                 — (Off Duty)
                             <?php else: ?>
-                                (<?php echo $barber['specialty']; ?>)
+                                (<?php echo htmlspecialchars($barber['specialty']); ?>)
                             <?php endif; ?>
                         </option>
                     <?php endwhile; ?>
@@ -194,6 +197,6 @@ $barbers  = mysqli_query($conn, "SELECT * FROM barbers ORDER BY status ASC, name
         </div>
     </section>
 
-    <script src="script.js?v=7"></script>
+    <script src="script.js?v=10"></script>
 </body>
 </html>

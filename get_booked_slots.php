@@ -6,9 +6,9 @@ header('Content-Type: application/json');
 function getDurationMinutes($durationStr) {
     preg_match_all('/\d+/', (string)$durationStr, $matches);
     if (!empty($matches[0])) {
-        return (int) max($matches[0]); // Uses the upper bound (e.g., "15-20 mins" -> 20)
+        return (int) max($matches[0]);
     }
-    return 15; // Fallback default
+    return 15;
 }
 
 $barber_id  = isset($_GET['barber_id']) ? (int) $_GET['barber_id'] : 0;
@@ -19,7 +19,7 @@ $exclude_id = isset($_GET['exclude_id']) ? (int) $_GET['exclude_id'] : 0;
 $unavailableSlots = [];
 
 if ($barber_id > 0 && $date != '') {
-    // 1. Get the duration of the service the client is trying to book (default 5 min if not chosen yet)
+    // 1. Get duration of the service the client selected
     $newDuration = 5;
     if ($service_id > 0) {
         $srvRes = mysqli_query($conn, "SELECT duration_minutes FROM services WHERE id = $service_id");
@@ -28,7 +28,7 @@ if ($barber_id > 0 && $date != '') {
         }
     }
 
-    // 2. Fetch all active appointments for this barber on this date
+    // 2. Fetch all active bookings for this barber on this date
     $excludeSql = ($exclude_id > 0) ? "AND a.id != $exclude_id" : "";
     $sql = "SELECT a.appointment_time, s.duration_minutes
             FROM appointments a
@@ -47,19 +47,28 @@ if ($barber_id > 0 && $date != '') {
         $bookedRanges[] = ['start' => $startTs, 'end' => $endTs];
     }
 
-    // 3. Check every 5-minute slot from 9:00 AM to 5:00 PM for overlaps
+    // 3. Check every 5-minute slot from 9:00 AM to 5:00 PM
     $dayStart = strtotime("$date 09:00:00");
     $dayEnd   = strtotime("$date 17:00:00");
 
     for ($slotStart = $dayStart; $slotStart <= $dayEnd; $slotStart += 300) {
         $slotEnd = $slotStart + ($newDuration * 60);
+        $status  = "";
 
         foreach ($bookedRanges as $range) {
-            // Overlap check: new booking starts before existing ends AND ends after existing starts
-            if ($slotStart < $range['end'] && $slotEnd > $range['start']) {
-                $unavailableSlots[] = date('H:i:s', $slotStart);
+            // Exact time falls inside an existing client's appointment
+            if ($slotStart >= $range['start'] && $slotStart < $range['end']) {
+                $status = "booked";
                 break;
             }
+            // Start time is open, but the selected service runs into the next appointment
+            elseif ($slotStart < $range['start'] && $slotEnd > $range['start']) {
+                $status = "overlap";
+            }
+        }
+
+        if ($status !== "") {
+            $unavailableSlots[date('H:i:s', $slotStart)] = $status;
         }
     }
 }

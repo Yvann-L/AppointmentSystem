@@ -3,7 +3,7 @@ session_start();
 include 'db.php';
 
 $sql = "SELECT * FROM services ORDER BY id ASC LIMIT 3";
-$result = mysqli_query($conn, $sql);
+$result = mysqli_query($conn,$sql);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -11,12 +11,15 @@ $result = mysqli_query($conn, $sql);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Corner Chair — Your Neighborhood Barbershop</title>
-    <link rel="stylesheet" href="style.css?v=5">
+    <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
     <header class="navbar">
         <div class="container nav-content">
-            <a href="index.php" class="brand">Corner Chair</a>
+            <div class="brand-wrap">
+                <a href="index.php" class="brand">Corner Chair</a>
+                <span id="liveClock" class="live-clock"></span>
+            </div>
             <nav class="nav-links" id="navLinks">
                 <?php if (isset($_SESSION['user_id'])): ?>
                     <a href="dashboard.php">Dashboard</a>
@@ -65,10 +68,10 @@ $result = mysqli_query($conn, $sql);
     <!-- Services Section -->
     <section class="services-section container" id="services">
         <div class="section-header-row">
-        <div class="section-heading">
-            <p class="eyebrow">THE GOOD STUFF · BEST SELLERS</p>
-            <h2>Make time for<br><em>yourself.</em></h2>
-        </div>
+            <div class="section-heading">
+                <p class="eyebrow">THE GOOD STUFF · BEST SELLERS</p>
+                <h2>Make time for<br><em>yourself.</em></h2>
+            </div>
             <a href="services.php" class="btn btn-dark">See All Services ↗</a>
         </div>
 
@@ -80,8 +83,8 @@ $result = mysqli_query($conn, $sql);
                 <article class="service-row">
                     <span class="service-number">0<?php echo $number; ?></span>
                     <div class="service-info">
-                        <h3><?php echo $row['name']; ?></h3>
-                        <p><?php echo $row['description']; ?> · <?php echo $row['duration_minutes']; ?></p>
+                        <h3><?php echo htmlspecialchars($row['name']); ?></h3>
+                        <p><?php echo htmlspecialchars($row['description']); ?> · <?php echo htmlspecialchars($row['duration_minutes']); ?></p>
                     </div>
                     <strong class="service-price">
                         ₱<?php echo number_format($row['price'], 2); ?>
@@ -115,6 +118,6 @@ $result = mysqli_query($conn, $sql);
         </div>
     </section>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=10"></script>
 </body>
 </html>

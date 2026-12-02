@@ -43,11 +43,30 @@ body {
     height: 72px;
 }
 
+.brand-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
 .brand {
     font-size: 1.25rem;
     font-weight: 800;
     text-decoration: none;
     color: #1c1917;
+}
+
+.live-clock {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #57534e;
+    background-color: #efe7d8;
+    border: 1px solid rgba(28, 25, 23, 0.14);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .nav-links {
@@ -116,6 +135,15 @@ h1 em, h2 em {
     font-family: Georgia, 'Times New Roman', serif;
     font-style: italic;
     font-weight: 400;
+}
+
+/* Section Header with Upper-Right Button */
+.section-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 16px;
 }
 
 /* Hero Section */
@@ -332,6 +360,13 @@ h1 em, h2 em {
     }
 }
 
+@media (max-width: 540px) {
+    .live-clock {
+        font-size: 0.7rem;
+        padding: 3px 8px;
+    }
+}
+
 /* === Forms & Dashboards === */
 .auth-section {
     padding: 56px 24px;
@@ -454,6 +489,7 @@ h1 em, h2 em {
 .btn-small-cancel:hover {
     background-color: #fee2e2;
 }
+
 /* === Admin Dashboard Extras === */
 .stats-grid {
     display: grid;
@@ -478,6 +514,39 @@ h1 em, h2 em {
 .stat-box p {
     font-size: 0.85rem;
     color: #57534e;
+}
+
+.admin-search-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.admin-search-bar input[type="text"] {
+    flex: 1 1 240px;
+    padding: 10px 14px;
+    border: 1px solid rgba(28, 25, 23, 0.22);
+    border-radius: 10px;
+    font-size: 0.92rem;
+    font-family: inherit;
+    background-color: #ffffff;
+}
+
+.admin-search-bar input[type="date"] {
+    padding: 9px 12px;
+    border: 1px solid rgba(28, 25, 23, 0.22);
+    border-radius: 10px;
+    font-size: 0.92rem;
+    font-family: inherit;
+    background-color: #ffffff;
+}
+
+.admin-search-bar .btn {
+    border: none;
+    cursor: pointer;
+    padding: 10px 18px;
 }
 
 .filter-bar {
@@ -544,7 +613,8 @@ h1 em, h2 em {
     color: #ffffff;
     font-family: inherit;
 }
-/* === Manage Barbers Form === */
+
+/* === Manage Barbers & Services Inline Form === */
 .inline-barber-form {
     display: flex;
     flex-wrap: wrap;
@@ -553,7 +623,7 @@ h1 em, h2 em {
 }
 
 .inline-barber-form input {
-    flex: 1 1 220px;
+    flex: 1 1 200px;
     padding: 12px 14px;
     border: 1px solid rgba(28, 25, 23, 0.22);
     border-radius: 10px;
@@ -561,44 +631,8 @@ h1 em, h2 em {
     font-family: inherit;
     background-color: #ffffff;
 }
-/* === Section Header with Upper-Right Button === */
-.section-header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    flex-wrap: wrap;
-    gap: 16px;
-}
-/* === Admin Search & Date Filter Bar === */
-.admin-search-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 14px;
-}
 
-.admin-search-bar input[type="text"] {
-    flex: 1 1 240px;
-    padding: 10px 14px;
-    border: 1px solid rgba(28, 25, 23, 0.22);
-    border-radius: 10px;
-    font-size: 0.92rem;
-    font-family: inherit;
-    background-color: #ffffff;
-}
-
-.admin-search-bar input[type="date"] {
-    padding: 9px 12px;
-    border: 1px solid rgba(28, 25, 23, 0.22);
-    border-radius: 10px;
-    font-size: 0.92rem;
-    font-family: inherit;
-    background-color: #ffffff;
-}
-
-.admin-search-bar .btn {
+.inline-barber-form .btn {
     border: none;
     cursor: pointer;
-    padding: 10px 18px;
 }
