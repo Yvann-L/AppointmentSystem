@@ -5,27 +5,43 @@ include 'db.php';
 $message = "";
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $email = mysqli_real_escape_string($conn, $_POST['email']);
-    $password = mysqli_real_escape_string($conn, $_POST['password']);
+    $email    = mysqli_real_escape_string($conn, trim($_POST['email']));
+    $password = $_POST['password'];
 
-    $sql = "SELECT * FROM users WHERE email = '$email' AND password = '$password'";
+    // Look up the user by email first
+    $sql = "SELECT * FROM users WHERE email = '$email'";
     $result = mysqli_query($conn, $sql);
 
     if (mysqli_num_rows($result) == 1) {
         $user = mysqli_fetch_assoc($result);
+        $loginSuccess = false;
 
-        // Save user info in session
-        $_SESSION['user_id'] = $user['id'];
-        $_SESSION['user_name'] = $user['name'];
-        $_SESSION['user_role'] = $user['role'];
-
-        // Send user to the right dashboard based on role
-        if ($user['role'] == 'admin') {
-            header("Location: admin_dashboard.php");
-        } else {
-            header("Location: dashboard.php");
+        // 1. Check encrypted password hash
+        if (password_verify($password, $user['password'])) {
+            $loginSuccess = true;
         }
-        exit();
+        // 2. Fallback for legacy plain-text test accounts: verify & auto-upgrade to hash
+        elseif ($password === $user['password']) {
+            $loginSuccess = true;
+            $newHash = password_hash($password, PASSWORD_DEFAULT);
+            $userId  = (int) $user['id'];
+            mysqli_query($conn, "UPDATE users SET password = '$newHash' WHERE id = $userId");
+        }
+
+        if ($loginSuccess) {
+            $_SESSION['user_id']   = $user['id'];
+            $_SESSION['user_name'] = $user['name'];
+            $_SESSION['user_role'] = $user['role'];
+
+            if ($user['role'] == 'admin') {
+                header("Location: admin_dashboard.php");
+            } else {
+                header("Location: dashboard.php");
+            }
+            exit();
+        } else {
+            $message = "Invalid email or password.";
+        }
     } else {
         $message = "Invalid email or password.";
     }

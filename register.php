@@ -5,16 +5,19 @@ include 'db.php';
 $message = "";
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $name = mysqli_real_escape_string($conn, $_POST['name']);
-    $email = mysqli_real_escape_string($conn, $_POST['email']);
-    $password = mysqli_real_escape_string($conn, $_POST['password']);
+    $name     = mysqli_real_escape_string($conn, trim($_POST['name']));
+    $email    = mysqli_real_escape_string($conn, trim($_POST['email']));
+    $raw_pass = $_POST['password'];
 
     // Check if email already exists
     $check = mysqli_query($conn, "SELECT id FROM users WHERE email = '$email'");
     if (mysqli_num_rows($check) > 0) {
         $message = "That email is already registered.";
     } else {
-        $sql = "INSERT INTO users (name, email, password, role) VALUES ('$name', '$email', '$password', 'customer')";
+        // Encrypt the password using bcrypt/Argon2
+        $hashed_password = password_hash($raw_pass, PASSWORD_DEFAULT);
+
+        $sql = "INSERT INTO users (name, email, password, role) VALUES ('$name', '$email', '$hashed_password', 'customer')";
         if (mysqli_query($conn, $sql)) {
             header("Location: login.php?registered=1");
             exit();
